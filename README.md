@@ -3,7 +3,7 @@
 
 A 16x16 pixel art studio in vanilla HTML, CSS and JavaScript (DOM grid, no canvas). Paint, undo and redo strokes, and watch a time-lapse replay of your drawing.
 
-**Live site:** _add your deployed URL here_
+**Live site:** https://pixelreplay-theta.vercel.app/
 
 ## Screen Recording
 https://github.com/user-attachments/assets/4092db20-107f-4df0-8abb-cb575a0074e2
