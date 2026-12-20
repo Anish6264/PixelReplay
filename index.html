@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PixelReplay</title>
+<meta name="claude:search" content="PixelReplay is a 16 by 16 pixel art editor. Click or drag to paint with a palette, custom color, eraser or paint bucket, undo and redo strokes, and watch a time-lapse replay of your drawing at 1x, 2x or 4x speed. Artwork is saved in the browser. Similar to a mini sprite editor.">
+<style>
+:root{
+  --bg:#e9e8f0;--panel:#fff;--ink:#231f33;--muted:#625d78;--line:#cbc8da;--accent:#c2306b;--accent-ink:#fff;--check1:#fff;--check2:#dcdbe6;
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1a1826;--panel:#252236;--ink:#ece9f7;--muted:#a29cbc;--line:#3d3956;--accent:#ff6fa3;--accent-ink:#1a1826;--check1:#3a3650;--check2:#2f2c44}}
+:root[data-theme="dark"]{--bg:#1a1826;--panel:#252236;--ink:#ece9f7;--muted:#a29cbc;--line:#3d3956;--accent:#ff6fa3;--accent-ink:#1a1826;--check1:#3a3650;--check2:#2f2c44}
+*,*::before,*::after{box-sizing:inherit}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+main{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+h1{font:800 2rem/1 "Trebuchet MS",Verdana,sans-serif;letter-spacing:-.02em;margin:0 0 4px}
+.sub{color:var(--muted);margin:0 0 18px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+@media (max-width:800px){.layout{grid-template-columns:1fr}}
+.board{width:min(100%,560px);aspect-ratio:1;display:grid;grid-template-columns:repeat(16,1fr);border:3px solid var(--ink);touch-action:none;cursor:crosshair;
+  background:conic-gradient(var(--check2) 25%,var(--check1) 0 50%,var(--check2) 0 75%,var(--check1) 0) 0 0/12.5% 12.5%}
+.board.locked{cursor:progress;outline:3px dashed var(--accent);outline-offset:3px}
+.cell{box-shadow:inset 0 0 0 .5px rgba(35,31,51,.14)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;display:grid;gap:14px}
+.panel h2{font:700 .95rem/1 system-ui,sans-serif;margin:0 0 8px;color:var(--muted)}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+button,.pick{font:inherit;font-weight:600;padding:7px 12px;border-radius:6px;border:2px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover:not(:disabled){border-color:var(--ink)}
+button[aria-pressed="true"]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+button:disabled{opacity:.4;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.palette{display:grid;grid-template-columns:repeat(8,1fr);gap:5px}
+.sw{aspect-ratio:1;padding:0;border-radius:4px;border:2px solid var(--line);background:var(--c)}
+.sw[aria-pressed="true"]{border-color:var(--ink);box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink);background:var(--c)}
+input[type=color]{width:44px;height:36px;padding:0;border:2px solid var(--line);border-radius:6px;background:none;cursor:pointer}
+input[type=color]:disabled{opacity:.4}
+.status{min-height:2.6em;font-size:.92rem;color:var(--muted);margin:0}
+.count{font-size:.9rem;color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>PixelReplay</h1>
+  <p class="sub">Paint a 16×16 sprite, then watch it redraw itself stroke by stroke.</p>
+  <div class="layout">
+    <div id="board" class="board" data-size="16" role="application" aria-label="16 by 16 pixel grid. Painting needs a mouse, pen or touch."></div>
+    <aside class="panel">
+      <section aria-labelledby="t-tools">
+        <h2 id="t-tools">Tools</h2>
+        <div class="row" id="tools">
+          <button data-edit data-tool="pencil" aria-pressed="true">Pencil</button>
+          <button data-edit data-tool="eraser" aria-pressed="false">Eraser</button>
+          <button data-edit data-tool="bucket" aria-pressed="false">Bucket</button>
+        </div>
+      </section>
+      <section aria-labelledby="t-color">
+        <h2 id="t-color">Color</h2>
+        <div class="palette" id="palette"></div>
+        <div class="row" style="margin-top:10px"><label for="custom" class="count">Custom</label><input data-edit type="color" id="custom" value="#c2306b"></div>
+      </section>
+      <section aria-labelledby="t-hist">
+        <h2 id="t-hist">History</h2>
+        <div class="row">
+          <button data-edit id="undo">Undo</button>
+          <button data-edit id="redo">Redo</button>
+          <button id="clear">Clear board</button>
+        </div>
+        <p class="count" id="count"></p>
+      </section>
+      <section aria-labelledby="t-rep">
+        <h2 id="t-rep">Time-lapse</h2>
+        <div class="row">
+          <button class="primary" id="replay">Replay</button>
+          <span role="group" aria-label="Replay speed" class="row" id="speeds">
+            <button data-speed="1" aria-pressed="true">1x</button>
+            <button data-speed="2" aria-pressed="false">2x</button>
+            <button data-speed="4" aria-pressed="false">4x</button>
+          </span>
+        </div>
+      </section>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </aside>
+  </div>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const N = 16, SIZE = N * N, KEY = 'pixelreplay.v1', BASE_DELAY = 70;
+  const PALETTE = ['#1a1c2c','#5d275d','#b13e53','#ef7d57','#ffcd75','#a7f070','#38b764','#257179','#29366f','#3b5dc9','#41a6f6','#73eff7','#f4f4f4','#94b0c2','#566c86','#333c57'];
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const $ = s => document.querySelector(s);
+  const board = $('#board'), statusEl = $('#status');
+
+  // ---- state ----
+  let grid = Array(SIZE).fill(null);   // current artwork: null (empty) or '#rrggbb'
+  let undoStack = [];                  // strokes: { type, cells: [[index, from, to], ...] }
+  let redoStack = [];
+  let tool = 'pencil', color = PALETTE[2], speed = 1;
+  let stroke = null, lastIdx = -1, activePointer = null;
+  let replaying = false, replayToken = 0;
+
+  // ---- build the grid once (listeners go on the parent, not on cells) ----
+  const cells = [];
+  for (let i = 0; i < SIZE; i++) {
+    const c = document.createElement('div');
+    c.className = 'cell'; c.dataset.i = i; board.append(c); cells.push(c);
+  }
+  const say = m => { statusEl.textContent = m; };
+  const setCell = (i, c) => { grid[i] = c; cells[i].style.backgroundColor = c || ''; };
+  const render = arr => arr.forEach((c, i) => { cells[i].style.backgroundColor = c || ''; });
+
+  // ---- persistence ----
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify({ grid, undoStack, redoStack, color, speed })); } catch { /* storage unavailable */ }
+  }
+  const okColor = c => c === null || (typeof c === 'string' && HEX.test(c));
+  const okAction = a => a && typeof a.type === 'string' && Array.isArray(a.cells) &&
+    a.cells.every(t => Array.isArray(t) && t.length === 3 && Number.isInteger(t[0]) && t[0] >= 0 && t[0] < SIZE && okColor(t[1]) && okColor(t[2]));
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(KEY));
+      if (!d || !Array.isArray(d.grid) || d.grid.length !== SIZE || !d.grid.every(okColor)) return;
+      if (!Array.isArray(d.undoStack) || !Array.isArray(d.redoStack) || !d.undoStack.every(okAction) || !d.redoStack.every(okAction)) return;
+      grid = d.grid; undoStack = d.undoStack; redoStack = d.redoStack;
+      if (typeof d.color === 'string' && HEX.test(d.color)) color = d.color;
+      if ([1, 2, 4].includes(d.speed)) speed = d.speed;
+    } catch { /* corrupt data: start fresh */ }
+  }
+
+  // ---- stroke recording: one stroke = one undo step ----
+  function beginStroke(type) { stroke = { type, edits: new Map() }; }
+  function touch(i, to) {
+    if (grid[i] === to) return;
+    const e = stroke.edits.get(i);
+    if (e) e.to = to;                         // seen before in this stroke: keep original `from`
+    else stroke.edits.set(i, { from: grid[i], to });
+    setCell(i, to);
+  }
+  function endStroke() {
+    if (!stroke) return;
+    const list = [];
+    stroke.edits.forEach((e, i) => { if (e.from !== e.to) list.push([i, e.from, e.to]); });
+    const type = stroke.type;
+    stroke = null; lastIdx = -1; activePointer = null;
+    if (list.length) { undoStack.push({ type, cells: list }); redoStack = []; } // new edit clears redo branch
+    save(); updateUI();
+  }
+  const activeColor = () => (tool === 'eraser' ? null : color);
+
+  function paintTo(i) {
+    const c = activeColor();
+    if (lastIdx < 0) touch(i, c);
+    else { // fill the gaps if the pointer skipped cells (Bresenham line)
+      let x0 = lastIdx % N, y0 = (lastIdx / N) | 0; const x1 = i % N, y1 = (i / N) | 0;
+      const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      for (;;) {
+        touch(y0 * N + x0, c);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+      }
+    }
+    lastIdx = i;
+  }
+  function floodFill(start) {
+    const target = grid[start], c = activeColor();
+    if (target === c) return;
+    const todo = [start], seen = new Set([start]);
+    while (todo.length) {
+      const i = todo.pop(); touch(i, c);
+      const x = i % N, y = (i / N) | 0;
+      [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].forEach(([nx, ny]) => {
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) return;
+        const j = ny * N + nx;
+        if (!seen.has(j) && grid[j] === target) { seen.add(j); todo.push(j); }
+      });
+    }
+  }
+
+  // ---- pointer events, delegated on the board ----
+  function cellAt(e) {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    const c = el && el.closest('.cell');
+    return c ? +c.dataset.i : -1;
+  }
+  board.addEventListener('pointerdown', e => {
+    if (replaying || e.button > 0 || stroke) return;
+    const i = cellAt(e); if (i < 0) return;
+    e.preventDefault();
+    if (tool === 'bucket') { beginStroke('fill'); floodFill(i); endStroke(); return; }
+    activePointer = e.pointerId;
+    board.setPointerCapture(e.pointerId);   // keeps events coming even if released outside the grid
+    beginStroke('paint'); paintTo(i);
+  });
+  board.addEventListener('pointermove', e => {
+    if (!stroke || e.pointerId !== activePointer) return;
+    const i = cellAt(e);
+    if (i < 0) { lastIdx = -1; return; }
+    if (i !== lastIdx) paintTo(i);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => board.addEventListener(t, endStroke));
+  window.addEventListener('blur', endStroke);
+
+  // ---- undo / redo ----
+  function undo() {
+    if (replaying || stroke || !undoStack.length) return;
+    const a = undoStack.pop();
+    for (let k = a.cells.length - 1; k >= 0; k--) setCell(a.cells[k][0], a.cells[k][1]);
+    redoStack.push(a); save(); updateUI();
+  }
+  function redo() {
+    if (replaying || stroke || !redoStack.length) return;
+    const a = redoStack.pop();
+    a.cells.forEach(([i, , to]) => setCell(i, to));
+    undoStack.push(a); save(); updateUI();
+  }
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+    else if (k === 'y') { e.preventDefault(); redo(); }
+  });
+  $('#undo').addEventListener('click', undo);
+  $('#redo').addEventListener('click', redo);
+
+  // ---- clear board (itself an undoable stroke) ----
+  $('#clear').addEventListener('click', () => {
+    stopReplay();                              // a running replay is cancelled first
+    if (stroke) return;
+    const list = [];
+    grid.forEach((c, i) => { if (c !== null) list.push([i, c, null]); });
+    if (!list.length) { say('The board is already empty.'); return; }
+    list.forEach(([i]) => setCell(i, null));
+    undoStack.push({ type: 'clear', cells: list }); redoStack = [];
+    save(); updateUI(); say('Board cleared. Undo brings it back.');
+  });
+
+  // ---- replay: reads a snapshot of undoStack, draws into the DOM only ----
+  function startReplay() {
+    if (!undoStack.length) { say('Nothing to replay yet. Paint something first.'); return; }
+    const frames = [];
+    undoStack.forEach(a => {
+      if (a.type === 'paint') a.cells.forEach(([i, , to]) => frames.push([[i, to]]));  // one cell per frame
+      else frames.push(a.cells.map(([i, , to]) => [i, to]));                          // fill and clear land at once
+    });
+    replaying = true;
+    const token = ++replayToken;
+    const shadow = Array(SIZE).fill(null);     // the real `grid` is never touched during replay
+    render(shadow); updateUI();
+    const step = k => {
+      if (token !== replayToken) return;       // cancelled by Stop or Clear
+      if (k >= frames.length) { replaying = false; render(grid); updateUI(); say('Replay finished.'); return; }
+      frames[k].forEach(([i, to]) => { shadow[i] = to; cells[i].style.backgroundColor = to || ''; });
+      say('Replaying ' + (k + 1) + ' of ' + frames.length);
+      setTimeout(() => step(k + 1), BASE_DELAY / speed);  // `speed` is read each frame, so changes apply instantly
+    };
+    step(0);
+  }
+  function stopReplay() {
+    if (!replaying) return;
+    replayToken++; replaying = false; render(grid); updateUI(); say('Replay stopped.');
+  }
+  $('#replay').addEventListener('click', () => (replaying ? stopReplay() : startReplay()));
+
+  // ---- tools, palette, speed ----
+  const palEl = $('#palette');
+  PALETTE.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'sw'; b.dataset.edit = ''; b.dataset.color = c; b.style.setProperty('--c', c);
+    b.setAttribute('aria-label', 'Color ' + c); palEl.append(b);
+  });
+  palEl.addEventListener('click', e => {
+    const b = e.target.closest('.sw'); if (!b || replaying) return;
+    color = b.dataset.color; if (tool === 'eraser') tool = 'pencil';
+    $('#custom').value = color; save(); updateUI();
+  });
+  $('#custom').addEventListener('input', e => { color = e.target.value; if (tool === 'eraser') tool = 'pencil'; save(); updateUI(); });
+  $('#tools').addEventListener('click', e => {
+    const b = e.target.closest('[data-tool]'); if (!b || replaying) return;
+    tool = b.dataset.tool; updateUI();
+  });
+  $('#speeds').addEventListener('click', e => {
+    const b = e.target.closest('[data-speed]'); if (!b) return;
+    speed = +b.dataset.speed; save(); updateUI();
+  });
+
+  function updateUI() {
+    document.querySelectorAll('[data-edit]').forEach(el => { el.disabled = replaying; });
+    $('#undo').disabled = replaying || !undoStack.length;
+    $('#redo').disabled = replaying || !redoStack.length;
+    document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tool === tool)));
+    document.querySelectorAll('.sw').forEach(b => b.setAttribute('aria-pressed', String(tool !== 'eraser' && b.dataset.color === color)));
+    document.querySelectorAll('[data-speed]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.speed === speed)));
+    $('#custom').value = color;
+    $('#replay').textContent = replaying ? 'Stop' : 'Replay';
+    board.classList.toggle('locked', replaying);
+    $('#count').textContent = undoStack.length + ' stroke' + (undoStack.length === 1 ? '' : 's') + ' saved, ' + redoStack.length + ' to redo';
+  }
+
+  load(); render(grid); updateUI();
+  say(undoStack.length ? 'Welcome back. Your artwork was restored.' : 'Click or drag on the grid to paint.');
+})();
+</script>
+</body>
+</html>
